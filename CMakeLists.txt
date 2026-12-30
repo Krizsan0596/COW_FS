@@ -24,7 +24,6 @@ endif()
 
 set(PROJECT_INCLUDE_DIRS
     "${PROJECT_SOURCE_DIR}/lib"
-    "${PROJECT_SOURCE_DIR}/src"
 )
 
 add_library(Block STATIC lib/Block.cpp)
@@ -76,22 +75,5 @@ target_link_libraries(
 )
 
 if(BUILD_TESTING)
-    # Test executable with CPORTA defined
-    add_executable(${PROJECT_NAME}_tests src/main.cpp)
-    target_include_directories(${PROJECT_NAME}_tests PRIVATE ${PROJECT_INCLUDE_DIRS})
-    target_compile_options(${PROJECT_NAME}_tests PRIVATE ${PROJECT_WARNING_FLAGS})
-    target_compile_definitions(${PROJECT_NAME}_tests PRIVATE CPORTA)
-    target_link_libraries(
-        ${PROJECT_NAME}_tests
-        PRIVATE
-            Block
-            Inode
-            File
-            Symlink
-            Directory
-            SnapshotManager
-            Dispatcher
-    )
-
-    add_test(NAME ${PROJECT_NAME}_tests COMMAND ${PROJECT_NAME}_tests)
+    add_subdirectory(tests)
 endif()
