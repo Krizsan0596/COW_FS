@@ -184,7 +184,7 @@ void Directory::list() {
                     std::cout << link->getName() << "/\n";
                 }
                 else std::cout << contents[i]->getName() << '\n';
-            } catch (const std::runtime_error&) {
+            } catch (const SymlinkError&) {
                 std::cout << contents[i]->getName() << '\n';
             }
         }
@@ -197,7 +197,7 @@ void Directory::removeDir(const std::string& child) {
         if (!contents[i]) continue;
         if (contents[i]->getName() == child) {
             if (!dynamic_cast<Directory*>(contents[i].get()))
-                throw std::runtime_error("Not a directory");
+                throw NotDirectoryError("Not a directory");
             for (size_t j = i; j + 1 < size; ++j) {
                 contents[j] = std::move(contents[j + 1]);
             }
@@ -206,7 +206,7 @@ void Directory::removeDir(const std::string& child) {
             return;
         }
     }
-    throw std::runtime_error("No such file or directory");
+    throw NotFoundError();
 }
 
 void Directory::removeFile(const std::string& child) {
@@ -214,7 +214,7 @@ void Directory::removeFile(const std::string& child) {
         if (!contents[i]) continue;
         if (contents[i]->getName() == child) {
             if (dynamic_cast<Directory*>(contents[i].get()))
-                throw std::runtime_error("Is a directory");
+                throw FileSystemError("Is a directory");
             for (size_t j = i; j + 1 < size; ++j) {
                 contents[j] = std::move(contents[j + 1]);
             }
@@ -223,7 +223,7 @@ void Directory::removeFile(const std::string& child) {
             return;
         }
     }
-    throw std::runtime_error("No such file or directory");
+    throw NotFoundError();
 }
 
 
@@ -231,5 +231,5 @@ std::shared_ptr<FSObject>& Directory::get(const std::string& child) {
     for (size_t i = 0; i < size; i++) {
         if (contents[i]->getName() == child) return contents[i];
     }
-    throw std::runtime_error("No such file or directory");
+    throw NotFoundError();
 }

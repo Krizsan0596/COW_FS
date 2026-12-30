@@ -1,4 +1,5 @@
 #include "Dispatcher.hpp"
+#include "Exceptions.hpp"
 #include "FSObject.hpp"
 #include "SnapshotManager.hpp"
 #include "Symlink.hpp"
@@ -161,6 +162,8 @@ void Dispatcher::route() {
                 default:
                     throw std::runtime_error("Unknown command: " + command);
             }
+        } catch (const ChecksumError& e) {
+            std::cerr << command << ": " << e.path() << ": Warning: corrupted data (" << e.what() << ")\n";
         } catch (const FileSystemError& e) {
             std::cerr << command << ": " << e.path() << ": " << e.what() << "\n";
         } catch (const std::exception& e) {
@@ -173,7 +176,7 @@ std::shared_ptr<FSObject> Dispatcher::resolvePath(const std::string& path) const
     try {
         std::string normalizedPath = stripTrailingSlashes(path);
         if (normalizedPath.empty()) throw std::logic_error("Path must not be empty");
-        if (normalizedPath[0] != '/') throw std::runtime_error("Only absolute paths allowed");
+        if (normalizedPath[0] != '/') throw FileSystemError("Only absolute paths allowed");
 
         std::shared_ptr<FSObject> currentObject = root;
         std::stringstream pathStream(normalizedPath);
@@ -184,11 +187,11 @@ std::shared_ptr<FSObject> Dispatcher::resolvePath(const std::string& path) const
             if (item == "") continue;
             if (item == ".") continue;
             if (item == "..") {
-                if (depth == 0) throw std::runtime_error("No such file or directory");
+                if (depth == 0) throw NotFoundError();
                 currentObject = visited[--depth];
                 continue;
             }
-            if (depth >= MAX_PATH_DEPTH) throw std::runtime_error("Maximum path depth exceeded");
+            if (depth >= MAX_PATH_DEPTH) throw FileSystemError("Maximum path depth exceeded");
             visited[depth++] = currentObject;
             if (auto symlink = dynamic_cast<Symlink*>(currentObject.get())) {
                 currentObject = symlink->resolve();
@@ -197,12 +200,13 @@ std::shared_ptr<FSObject> Dispatcher::resolvePath(const std::string& path) const
                 currentObject = dir->get(item);
             }
             else if (dynamic_cast<File*>(currentObject.get())) {
-                throw std::runtime_error("No such file or directory");
+                throw NotFoundError();
             }
         }
         return currentObject;
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), path);
+    } catch (FileSystemError& e) {
+        e.setPath(path);
+        throw;
     }
 }
 
@@ -214,9 +218,10 @@ void Dispatcher::ls(const std::string& path) const {
             dir->list();
             return;
         }
-        throw std::runtime_error("Not a directory");
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), path);
+        throw NotDirectoryError("Not a directory");
+    } catch (FileSystemError& e) {
+        e.setPath(path);
+        throw;
     }
 }
 
@@ -228,9 +233,10 @@ void Dispatcher::read(const std::string& path) const {
             std::cout << file->read() << "\n";
             return;
         }
-        throw std::runtime_error("Is a directory");
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), path);
+        throw FileSystemError("Is a directory");
+    } catch (FileSystemError& e) {
+        e.setPath(path);
+        throw;
     }
 }
 
@@ -240,28 +246,26 @@ void Dispatcher::write(const std::string& path, const std::string& data) {
         std::string normalizedPath = stripTrailingSlashes(path);
         try {
             node = resolvePath(normalizedPath);
-        } catch (const std::runtime_error& e) {
-            if (std::string(e.what()) != "No such file or directory") throw;
+        } catch (const NotFoundError&) {
 
             size_t pos = normalizedPath.rfind('/');
-            if (pos == std::string::npos) throw std::runtime_error("Only absolute paths allowed");
+            if (pos == std::string::npos) throw FileSystemError("Only absolute paths allowed");
 
             std::string parent = (pos == 0) ? "/" : normalizedPath.substr(0, pos);
             std::string child = normalizedPath.substr(pos + 1);
-            if (child.empty()) throw std::runtime_error("Invalid path");
+            if (child.empty()) throw FileSystemError("Invalid path");
 
             node = resolvePath(parent);
             node = node->resolve();
             if (auto dir = dynamic_cast<Directory*>(node.get())) {
                 try {
                     (void)dir->get(child);
-                    throw std::runtime_error("Destination already exists");
-                } catch (const std::runtime_error& e) {
-                    if (std::string(e.what()) == "Destination already exists") throw;
+                    throw AlreadyExistsError("Destination already exists");
+                } catch (const NotFoundError&) {
                 }
                 node = dir->touch(child);
             } else {
-                throw std::runtime_error("Parent is not a directory");
+                throw NotDirectoryError("Parent is not a directory");
             }
         }
         node = node->resolve();
@@ -269,9 +273,10 @@ void Dispatcher::write(const std::string& path, const std::string& data) {
             file->write(data);
             return;
         }
-        throw std::runtime_error("Is a directory");
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), path);
+        throw FileSystemError("Is a directory");
+    } catch (FileSystemError& e) {
+        e.setPath(path);
+        throw;
     }
 }
 
@@ -279,11 +284,11 @@ void Dispatcher::rm(const std::string& path) {
     try {
         std::string normalizedPath = stripTrailingSlashes(path);
         size_t pos = normalizedPath.rfind('/');
-        if (pos == std::string::npos) throw std::runtime_error("Only absolute paths allowed");
+        if (pos == std::string::npos) throw FileSystemError("Only absolute paths allowed");
 
         std::string parent = (pos == 0) ? "/" : normalizedPath.substr(0, pos);
         std::string child = normalizedPath.substr(pos + 1);
-        if (child.empty()) throw std::runtime_error("Invalid path");
+        if (child.empty()) throw FileSystemError("Invalid path");
 
         std::shared_ptr<FSObject> node = resolvePath(parent);
         node = node->resolve();
@@ -291,9 +296,10 @@ void Dispatcher::rm(const std::string& path) {
             dir->removeFile(child);
             return;
         }
-        throw std::runtime_error("No such file or directory");
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), path);
+        throw NotFoundError();
+    } catch (FileSystemError& e) {
+        e.setPath(path);
+        throw;
     }
 }
 
@@ -301,11 +307,11 @@ void Dispatcher::rmdir(const std::string& path) {
     try {
         std::string normalizedPath = stripTrailingSlashes(path);
         size_t pos = normalizedPath.rfind('/');
-        if (pos == std::string::npos) throw std::runtime_error("Only absolute paths allowed");
+        if (pos == std::string::npos) throw FileSystemError("Only absolute paths allowed");
 
         std::string parent = (pos == 0) ? "/" : normalizedPath.substr(0, pos);
         std::string child = normalizedPath.substr(pos + 1);
-        if (child.empty()) throw std::runtime_error("Invalid path");
+        if (child.empty()) throw FileSystemError("Invalid path");
 
         std::shared_ptr<FSObject> node = resolvePath(parent);
         node = node->resolve();
@@ -313,9 +319,10 @@ void Dispatcher::rmdir(const std::string& path) {
             dir->removeDir(child);
             return;
         }
-        throw std::runtime_error("No such file or directory");
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), path);
+        throw NotFoundError();
+    } catch (FileSystemError& e) {
+        e.setPath(path);
+        throw;
     }
 }
 
@@ -323,11 +330,11 @@ void Dispatcher::mkdir(const std::string& path) {
     try {
         std::string normalizedPath = stripTrailingSlashes(path);
         size_t pos = normalizedPath.rfind('/');
-        if (pos == std::string::npos) throw std::runtime_error("Only absolute paths allowed");
+        if (pos == std::string::npos) throw FileSystemError("Only absolute paths allowed");
 
         std::string parent = (pos == 0) ? "/" : normalizedPath.substr(0, pos);
         std::string child = normalizedPath.substr(pos + 1);
-        if (child.empty()) throw std::runtime_error("Invalid path");
+        if (child.empty()) throw FileSystemError("Invalid path");
 
         std::shared_ptr<FSObject> node = resolvePath(parent);
         node = node->resolve();
@@ -335,20 +342,19 @@ void Dispatcher::mkdir(const std::string& path) {
             try {
                 auto existing = dir->get(child);
                 if (dynamic_cast<Directory*>(existing.get())) {
-                    throw std::runtime_error("Directory already exists");
+                    throw AlreadyExistsError("Directory already exists");
                 } else {
-                    throw std::runtime_error("File already exists");
+                    throw AlreadyExistsError("File already exists");
                 }
-            } catch (const std::runtime_error& e) {
-                if (std::string(e.what()) == "Directory already exists" || 
-                    std::string(e.what()) == "File already exists") throw;
+            } catch (const NotFoundError&) {
                 dir->mkdir(child);
                 return;
             }
         }
-        else throw std::runtime_error("No such file or directory");
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), path);
+        else throw NotFoundError();
+    } catch (FileSystemError& e) {
+        e.setPath(path);
+        throw;
     }
 }
 
@@ -356,33 +362,34 @@ void Dispatcher::slink(const std::string& dstPath, const std::string& srcPath) {
     std::shared_ptr<FSObject> srcNode;
     try {
         srcNode = resolvePath(srcPath);
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), srcPath);
+    } catch (FileSystemError& e) {
+        e.setPath(srcPath);
+        throw;
     }
     try {
         std::string normalizedPath = stripTrailingSlashes(dstPath);
         size_t pos = normalizedPath.rfind('/');
-        if (pos == std::string::npos) throw std::runtime_error("Only absolute paths allowed");
+        if (pos == std::string::npos) throw FileSystemError("Only absolute paths allowed");
 
         std::string parent = (pos == 0) ? "/" : normalizedPath.substr(0, pos);
         std::string child = normalizedPath.substr(pos + 1);
-        if (child.empty()) throw std::runtime_error("Invalid path");
+        if (child.empty()) throw FileSystemError("Invalid path");
 
         std::shared_ptr<FSObject> node = resolvePath(parent);
         node = node->resolve();
         if (auto dir = dynamic_cast<Directory*>(node.get())) {
             try {
                 (void)dir->get(child);
-                throw std::runtime_error("Destination already exists");
-            } catch (const std::runtime_error& e) {
-                if (std::string(e.what()) == "Destination already exists") throw;
+                throw AlreadyExistsError("Destination already exists");
+            } catch (const NotFoundError&) {
             }
             dir->ln(child, srcNode);
         } else {
-            throw std::runtime_error("Parent is not a directory");
+            throw NotDirectoryError("Parent is not a directory");
         }
-    } catch (std::runtime_error& e) {
-        throw FileSystemError(e.what(), dstPath);
+    } catch (FileSystemError& e) {
+        e.setPath(dstPath);
+        throw;
     }
 
 }
@@ -392,32 +399,33 @@ void Dispatcher::hlink(const std::string& dstPath, const std::string& srcPath) {
     try {
         srcNode = resolvePath(srcPath);
         srcNode = srcNode->resolve();
-        if (!dynamic_cast<File*>(srcNode.get())) throw std::runtime_error("Cannot hardlink directory");
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), srcPath);
+        if (!dynamic_cast<File*>(srcNode.get())) throw FileSystemError("Cannot hardlink directory");
+    } catch (FileSystemError& e) {
+        e.setPath(srcPath);
+        throw;
     }
     try {
         std::string normalizedPath = stripTrailingSlashes(dstPath);
         size_t pos = normalizedPath.rfind('/');
-        if (pos == std::string::npos) throw std::runtime_error("Only absolute paths allowed");
+        if (pos == std::string::npos) throw FileSystemError("Only absolute paths allowed");
 
         std::string parent = (pos == 0) ? "/" : normalizedPath.substr(0, pos);
         std::string child = normalizedPath.substr(pos + 1);
-        if (child.empty()) throw std::runtime_error("Invalid path");
+        if (child.empty()) throw FileSystemError("Invalid path");
 
         std::shared_ptr<FSObject> node = resolvePath(parent);
         node = node->resolve();
         auto dir = dynamic_cast<Directory*>(node.get());
-        if (!dir) throw std::runtime_error("Destination parent is not a directory");
+        if (!dir) throw NotDirectoryError("Destination parent is not a directory");
         try {
             (void)dir->get(child);
-            throw std::runtime_error("Destination already exists");
-        } catch (const std::runtime_error& e) {
-            if (std::string(e.what()) == "Destination already exists") throw;
+            throw AlreadyExistsError("Destination already exists");
+        } catch (const NotFoundError&) {
         }
         (void)dir->touch(child, *dynamic_cast<File*>(srcNode.get()));
-    } catch (const std::runtime_error& e) {
-        throw FileSystemError(e.what(), dstPath);
+    } catch (FileSystemError& e) {
+        e.setPath(dstPath);
+        throw;
     }
 }
 

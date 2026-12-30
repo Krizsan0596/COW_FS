@@ -5,6 +5,38 @@
 #include "gtest_lite.h"
 
 int main() {
+    TEST(DispatcherTest, ExceptionTypesAndPaths) {
+        Dispatcher disp;
+        try {
+            disp.read("/missing");
+            FAIL() << "Expected NotFoundError";
+        } catch (const NotFoundError& e) {
+            EXPECT_EQ(std::string("/missing"), e.path());
+            EXPECT_EQ(std::string("No such file or directory"), std::string(e.what()));
+        }
+
+        disp.mkdir("/dir");
+        disp.write("/file", "original");
+        EXPECT_THROW(disp.mkdir("/dir"), AlreadyExistsError&);
+        EXPECT_THROW(disp.mkdir("/file"), AlreadyExistsError&);
+        EXPECT_THROW(disp.slink("/file", "/dir"), AlreadyExistsError&);
+        EXPECT_THROW(disp.hlink("/file", "/file"), AlreadyExistsError&);
+        EXPECT_THROW(disp.ls("/file"), NotDirectoryError&);
+        EXPECT_THROW(disp.rmdir("/file"), NotDirectoryError&);
+
+        disp.slink("/link", "/file");
+        disp.rm("/file");
+        try {
+            disp.write("/link", "replacement");
+            FAIL() << "Expected SymlinkError";
+        } catch (const SymlinkError& e) {
+            EXPECT_EQ(std::string("/link"), e.path());
+        }
+        EXPECT_THROW(disp.read("/link"), SymlinkError&);
+        EXPECT_THROW(disp.read("/file"), NotFoundError&);
+        EXPECT_NO_THROW(disp.ls("/"));
+    } END
+
     TEST(DispatcherTest, BasicOperations) {
         Dispatcher disp;
         disp.mkdir("/dir1");

@@ -7,6 +7,20 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CTest)
+include(FetchContent)
+
+set(CRC32C_BUILD_TESTS OFF CACHE BOOL "Build CRC32C's unit tests" FORCE)
+set(CRC32C_BUILD_BENCHMARKS OFF CACHE BOOL "Build CRC32C's benchmarks" FORCE)
+set(CRC32C_USE_GLOG OFF CACHE BOOL "Build CRC32C's tests with Google Logging" FORCE)
+set(CRC32C_INSTALL OFF CACHE BOOL "Install CRC32C's header and library" FORCE)
+
+FetchContent_Declare(
+    crc32c
+    GIT_REPOSITORY https://github.com/google/crc32c.git
+    GIT_TAG 2bbb3be42e20a0e6c0f7b39dc07dc863d9ffbc07
+    GIT_SUBMODULES ""
+)
+FetchContent_MakeAvailable(crc32c)
 
 if(WIN32)
     set(PROJECT_WARNING_FLAGS
@@ -27,6 +41,7 @@ set(PROJECT_INCLUDE_DIRS
 )
 
 add_library(Block STATIC lib/Block.cpp)
+target_link_libraries(Block PUBLIC crc32c)
 target_include_directories(Block PUBLIC ${PROJECT_INCLUDE_DIRS})
 target_compile_options(Block PRIVATE ${PROJECT_WARNING_FLAGS})
 
@@ -72,6 +87,7 @@ target_link_libraries(
         Directory
         SnapshotManager
         Dispatcher
+        crc32c
 )
 
 if(BUILD_TESTING)
