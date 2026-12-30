@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Exceptions.hpp"
+
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -8,6 +11,7 @@
 class Block : public std::enable_shared_from_this<Block>{
 private:
     char data[BLOCK_SIZE];
+    uint32_t checksum;
 
 public:
     Block() = delete;

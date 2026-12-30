@@ -1,4 +1,6 @@
 #include "Block.hpp"
+#include "Exceptions.hpp"
+#include <crc32c/crc32c.h>
 #include <algorithm>
 #include <memory>
 #include <stdexcept>
@@ -8,9 +10,13 @@ Block::Block(const std::string& Data) : data{} {
     if (Data.size() > BLOCK_SIZE)
         throw std::invalid_argument("Block received >" + std::to_string(BLOCK_SIZE) + " bytes of data.");
     std::copy(Data.data(), Data.data() + Data.size(), data);
+    checksum = crc32c::Crc32c(data, BLOCK_SIZE);
 }
 
 std::string Block::read() const {
+    if (crc32c::Crc32c(data, BLOCK_SIZE) != checksum) {
+        throw ChecksumError("Mismatched checksum");
+    }
     return std::string(data, BLOCK_SIZE);
 }
 
