@@ -36,7 +36,7 @@ public:
     using FileSystemError::FileSystemError;
 };
 
-class ChecksumError : public std::runtime_error {
+class ChecksumError : public FileSystemError {
 public:
-    using std::runtime_error::runtime_error;
+    using FileSystemError::FileSystemError;
 };

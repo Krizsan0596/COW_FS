@@ -1,4 +1,5 @@
 #include "Dispatcher.hpp"
+#include "Exceptions.hpp"
 #include "FSObject.hpp"
 #include "SnapshotManager.hpp"
 #include "Symlink.hpp"
@@ -161,6 +162,8 @@ void Dispatcher::route() {
                 default:
                     throw std::runtime_error("Unknown command: " + command);
             }
+        } catch (const ChecksumError& e) {
+            std::cerr << command << ": " << e.path() << ": Warning: corrupted data (" << e.what() << ")\n";
         } catch (const FileSystemError& e) {
             std::cerr << command << ": " << e.path() << ": " << e.what() << "\n";
         } catch (const std::exception& e) {
