@@ -1,10 +1,11 @@
-foreach(component IN ITEMS util inode file directory dispatcher)
+foreach(component IN ITEMS util checksum inode file directory dispatcher)
     add_executable(${component}_tests ${component}_tests.cpp)
     target_compile_options(${component}_tests PRIVATE ${PROJECT_WARNING_FLAGS})
     add_test(NAME ${component}_tests COMMAND ${component}_tests)
 endforeach()
 
 target_include_directories(util_tests PRIVATE "${PROJECT_SOURCE_DIR}/lib")
+target_link_libraries(checksum_tests PRIVATE Block)
 target_link_libraries(inode_tests PRIVATE Inode)
 target_link_libraries(file_tests PRIVATE File)
 target_link_libraries(directory_tests PRIVATE Directory)
