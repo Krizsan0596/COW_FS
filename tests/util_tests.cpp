@@ -2,6 +2,12 @@
 #include "gtest_lite.h"
 
 int main() {
+    TEST(UtilTest, ChecksumError) {
+        const ChecksumError error("Block checksum mismatch");
+        const std::runtime_error& base = error;
+        EXPECT_EQ(std::string("Block checksum mismatch"), std::string(base.what()));
+    } END
+
     TEST(UtilTest, GrowByHalf) {
         EXPECT_EQ(8U, growByHalf(0));
         EXPECT_EQ(12U, growByHalf(8));

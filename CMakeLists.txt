@@ -41,6 +41,7 @@ set(PROJECT_INCLUDE_DIRS
 )
 
 add_library(Block STATIC lib/Block.cpp)
+target_link_libraries(Block PUBLIC crc32c)
 target_include_directories(Block PUBLIC ${PROJECT_INCLUDE_DIRS})
 target_compile_options(Block PRIVATE ${PROJECT_WARNING_FLAGS})
 
