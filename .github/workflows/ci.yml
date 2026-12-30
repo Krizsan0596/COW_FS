@@ -169,12 +169,12 @@ jobs:
     - name: Build
       run: cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }}
 
-    - name: Upload MSan test executable
+    - name: Upload MSan test executables
       if: matrix.cpp_compiler == 'clang++' && contains(matrix.cxx_sanitize_flags, 'memory')
       uses: actions/upload-artifact@v4
       with:
         name: cow_fs_tests_msan_${{ matrix.build_type }}
-        path: ${{ steps.strings.outputs.build-output-dir }}/cow_fs_tests
+        path: ${{ steps.strings.outputs.build-output-dir }}/tests/*_tests
 
     - name: Add ASAN runtime to PATH (Windows)
       if: runner.os == 'Windows'
