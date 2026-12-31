@@ -7,6 +7,7 @@
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <unordered_map>
 
 Directory::Directory(const std::string& dirName)
     : Directory(dirName, 8) {}
@@ -22,8 +23,8 @@ Directory::Directory(const Directory& other)
       contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {
     
     auto dirsToClone = makeRemapArray<directory_remap>();
-    auto symlink_map = makeRemapArray<symlink_remap>();
-    auto hardlink_map = makeRemapArray<hardlink_remap>();
+    std::unordered_map<std::shared_ptr<FSObject>, std::shared_ptr<FSObject>> symlink_map;
+    std::unordered_map<std::shared_ptr<Inode>, std::shared_ptr<File>> hardlink_map;
 
     dirsToClone.data[dirsToClone.count++] = { &other, this };
 
@@ -42,23 +43,17 @@ Directory::Directory(const Directory& other)
                     newDir.get()
                 };
 
-                if (symlink_map.count == symlink_map.capacity) resizeRemapArray(symlink_map);
-                symlink_map.data[symlink_map.count++] = { src.contents[i], newDir };
+                symlink_map.try_emplace(src.contents[i], newDir);
                 continue;
             }
             if (auto symlink = dynamic_cast<Symlink*>(src.contents[i].get())) {
                 dst.ln(symlink->getName(), symlink->target.lock());
 
-                if (symlink_map.count == symlink_map.capacity) resizeRemapArray(symlink_map);
-                symlink_map.data[symlink_map.count++] = { src.contents[i], dst.get(src.contents[i]->getName()) };
+                symlink_map.try_emplace(src.contents[i], dst.get(symlink->getName()));
                 continue;
             }
             if (auto file = dynamic_cast<File*>(src.contents[i].get())) {
-                size_t j = 0;
-                for (; j < hardlink_map.count; j++) {
-                    if (file->inode == hardlink_map.data[j].oldInode) break;
-                }
-                bool isHardlink = j < hardlink_map.count;
+                bool isHardlink = hardlink_map.count(file->inode) == 1;
                 std::shared_ptr<File> newFile;
                 if (!isHardlink) {
                     newFile = std::make_shared<File>(*file);
@@ -66,16 +61,12 @@ Directory::Directory(const Directory& other)
                     dst.contents[dst.size++] = newFile;
                 }
                 else {
-                    newFile = dst.touch(file->getName(), *hardlink_map.data[j].newFile);
+                    newFile = dst.touch(file->getName(), *hardlink_map.at(file->inode));
                 }
 
-                if (symlink_map.count == symlink_map.capacity) resizeRemapArray(symlink_map);
-                symlink_map.data[symlink_map.count++] = { src.contents[i], newFile };
+                symlink_map.try_emplace(src.contents[i], newFile);
                 
-                if (!isHardlink) {
-                    if (hardlink_map.count == hardlink_map.capacity) resizeRemapArray(hardlink_map);
-                    hardlink_map.data[hardlink_map.count++] = { file->inode, newFile };
-                }
+                hardlink_map.try_emplace(file->inode, newFile);
                 continue;
             }
         }
@@ -96,9 +87,8 @@ Directory::Directory(const Directory& other)
                 pendingDirs.data[pendingDirs.count++] = subdir;
             }
             if (auto symlink = dynamic_cast<Symlink*>(dir.contents[i].get())) {
-                for (size_t j = 0; j < symlink_map.count; j++) {
-                    auto current = symlink_map.data[j];
-                    if (symlink->target.lock() == current.oldTarget) symlink->target = current.newTarget;
+                if (auto it = symlink_map.find(symlink->target.lock()); it != symlink_map.end()) {
+                    symlink->target = it->second;
                 }
             }
         }
