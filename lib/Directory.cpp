@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <iostream>
 #include <memory>
+#include <queue>
+#include <stack>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -22,11 +24,11 @@ Directory::Directory(const Directory& other)
       capacity(other.capacity),
       contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {
     
-    auto dirsToClone = makeRemapArray<directory_remap>();
+    std::stack<directory_remap> dirsToClone;
     std::unordered_map<std::shared_ptr<FSObject>, std::shared_ptr<FSObject>> symlink_map;
     std::unordered_map<std::shared_ptr<Inode>, std::shared_ptr<File>> hardlink_map;
 
-    dirsToClone.data[dirsToClone.count++] = { &other, this };
+    dirsToClone.push({ &other, this });
 
     auto cloneContents = [&](const Directory& src, Directory& dst) -> void {
         for (size_t i = 0; i < src.size; i++) {
@@ -37,11 +39,7 @@ Directory::Directory(const Directory& other)
                 if (dst.size == dst.capacity) dst.resizeContents();
                 dst.contents[dst.size++] = newDir;
 
-                if (dirsToClone.capacity == dirsToClone.count) resizeRemapArray(dirsToClone);
-                dirsToClone.data[dirsToClone.count++] = {
-                    dir,
-                    newDir.get()
-                };
+                dirsToClone.push({dir, newDir.get()});
 
                 symlink_map.try_emplace(src.contents[i], newDir);
                 continue;
@@ -72,19 +70,19 @@ Directory::Directory(const Directory& other)
         }
     };
 
-    while (dirsToClone.count > 0) {
-        const auto current = dirsToClone.data[--dirsToClone.count];
+    while (!dirsToClone.empty()) {
+        const auto current = dirsToClone.top();
+        dirsToClone.pop();
         cloneContents(*current.oldDir, *current.newDir);
     }
 
-    auto pendingDirs = makeRemapArray<Directory*>();
-    pendingDirs.data[pendingDirs.count++] = this;
+    std::stack<Directory*> pendingDirs;
+    pendingDirs.push(this);
 
     auto fixLinks = [&symlink_map, &pendingDirs](Directory& dir) -> void {
         for (size_t i = 0; i < dir.size; i++) {
             if (auto subdir = dynamic_cast<Directory*>(dir.contents[i].get())) {
-                if (pendingDirs.count == pendingDirs.capacity) resizeRemapArray(pendingDirs);
-                pendingDirs.data[pendingDirs.count++] = subdir;
+                pendingDirs.push(subdir);
             }
             if (auto symlink = dynamic_cast<Symlink*>(dir.contents[i].get())) {
                 if (auto it = symlink_map.find(symlink->target.lock()); it != symlink_map.end()) {
@@ -94,20 +92,21 @@ Directory::Directory(const Directory& other)
         }
     };
 
-    while (pendingDirs.count > 0) {
-        fixLinks(*pendingDirs.data[--pendingDirs.count]);
+    while (!pendingDirs.empty()) {
+        auto* current = pendingDirs.top();
+        pendingDirs.pop();
+        fixLinks(*current);
     }
 }
 
 Directory::~Directory() {
-    auto pendingDirs = makeRemapArray<std::shared_ptr<Directory>>();
+    std::queue<std::shared_ptr<Directory>> pendingDirs;
 
     auto collectSubdirs = [&pendingDirs](Directory& dir) {
         for (size_t i = 0; i < dir.size; i++) {
             if (dir.contents[i]) {
                 if (auto subdir = std::dynamic_pointer_cast<Directory>(dir.contents[i])) {
-                    if (pendingDirs.count == pendingDirs.capacity) resizeRemapArray(pendingDirs);
-                    pendingDirs.data[pendingDirs.count++] = std::move(subdir);
+                    pendingDirs.push(std::move(subdir));
                 }
                 dir.contents[i].reset();
             }
@@ -117,9 +116,9 @@ Directory::~Directory() {
 
     collectSubdirs(*this);
     
-    size_t processed = 0;
-    while (processed < pendingDirs.count) {
-        auto current = std::move(pendingDirs.data[processed++]);
+    while (!pendingDirs.empty()) {
+        auto current = std::move(pendingDirs.front());
+        pendingDirs.pop();
         if (current) {
             collectSubdirs(*current);
         }
