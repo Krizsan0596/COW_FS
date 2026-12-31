@@ -13,6 +13,7 @@ private:
     size_t capacity;
     std::unique_ptr<std::shared_ptr<FSObject>[]> contents;
     void resizeContents();
+    void shrinkContents();
 
 public:
     Directory() = delete;

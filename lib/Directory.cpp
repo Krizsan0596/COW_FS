@@ -142,6 +142,16 @@ void Directory::resizeContents() {
     capacity = newCapacity;
 }
 
+void Directory::shrinkContents() {
+    if (capacity < 8 or size > capacity * 4 / 9) return;
+
+    const size_t newCapacity = std::max<size_t>(capacity * 2 / 3, 8);
+    auto newContents = std::make_unique<std::shared_ptr<FSObject>[]>(newCapacity);
+    std::move(contents.get(), contents.get() + size, newContents.get());
+    contents = std::move(newContents);
+    capacity = newCapacity;
+}
+
 std::shared_ptr<File> Directory::touch(const std::string& child) {
     if (size == capacity) {
         resizeContents();
@@ -209,6 +219,7 @@ void Directory::removeDir(const std::string& child) {
             }
             contents[size - 1].reset();
             --size;
+            shrinkContents();
             return;
         }
     }
@@ -226,6 +237,7 @@ void Directory::removeFile(const std::string& child) {
             }
             contents[size - 1].reset();
             --size;
+            shrinkContents();
             return;
         }
     }

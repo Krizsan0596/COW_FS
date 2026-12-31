@@ -34,5 +34,49 @@ int main() {
         EXPECT_NE(nullptr, copy.get("newdir"));
     } END
 
+    TEST(DirectoryTest, RemoveAndRegrow) {
+        Directory dir("root", 12);
+        auto file = dir.touch("kept");
+        dir.ln("link", file);
+        for (int i = 0; i < 10; ++i) {
+            dir.mkdir("dir" + std::to_string(i));
+        }
+
+        for (int i = 0; i < 10; ++i) {
+            dir.removeDir("dir" + std::to_string(i));
+            EXPECT_EQ(file, dir.get("kept"));
+            EXPECT_EQ(file, dir.get("link")->resolve());
+        }
+        dir.removeFile("kept");
+        EXPECT_EQ(file, dir.get("link")->resolve());
+        dir.removeFile("link");
+        EXPECT_THROW((void)dir.get("kept"), std::runtime_error&);
+        EXPECT_THROW((void)dir.get("link"), std::runtime_error&);
+
+        for (int i = 0; i < 20; ++i) {
+            (void)dir.touch("file" + std::to_string(i));
+        }
+        for (int i = 0; i < 20; ++i) {
+            dir.removeFile("file" + std::to_string(i));
+        }
+        dir.mkdir("regrown");
+        EXPECT_NE(nullptr, dir.get("regrown"));
+    } END
+
+    TEST(DirectoryTest, ShrinkSmallCapacities) {
+        for (size_t capacity = 0; capacity <= 3; ++capacity) {
+            Directory dir("root", capacity);
+            for (int i = 0; i < 3; ++i) {
+                (void)dir.touch("file");
+                dir.removeFile("file");
+                dir.mkdir("subdir");
+                dir.removeDir("subdir");
+            }
+            (void)dir.touch("kept");
+            Directory copy(dir);
+            EXPECT_EQ("kept", copy.get("kept")->getName());
+        }
+    } END
+
     return gtest_lite::test.fail() ? 1 : 0;
 }
