@@ -15,18 +15,6 @@ int main() {
         EXPECT_EQ(3U, growByHalf(2));
     } END
 
-    TEST(UtilTest, RemapArray) {
-        RemapArray<int> arr = makeRemapArray<int>(5);
-        EXPECT_EQ(0U, arr.count);
-        EXPECT_EQ(5U, arr.capacity);
-        EXPECT_NE(nullptr, arr.data.get());
-
-        RemapArray<int> emptyArr = makeRemapArray<int>(0);
-        EXPECT_EQ(0U, emptyArr.count);
-        EXPECT_EQ(0U, emptyArr.capacity);
-        EXPECT_EQ(nullptr, emptyArr.data.get());
-    } END
-
     TEST(UtilTest, ResizeArray) {
         auto arr = std::make_unique<int[]>(2);
         arr[0] = 10;
@@ -38,24 +26,6 @@ int main() {
 
         auto arr3 = resizeArray(std::move(arr2), 2, 0);
         EXPECT_EQ(nullptr, arr3.get());
-    } END
-
-    TEST(UtilTest, ResizeRemapArray) {
-        RemapArray<int> arr = makeRemapArray<int>(2);
-        arr.data[0] = 1;
-        arr.data[1] = 2;
-        arr.count = 2;
-
-        resizeRemapArray(arr);
-        EXPECT_EQ(3U, arr.capacity);
-        EXPECT_EQ(2U, arr.count);
-        EXPECT_EQ(1, arr.data[0]);
-        EXPECT_EQ(2, arr.data[1]);
-
-        resizeRemapArray(arr);
-        EXPECT_EQ(4U, arr.capacity);
-        EXPECT_EQ(1, arr.data[0]);
-        EXPECT_EQ(2, arr.data[1]);
     } END
 
     return gtest_lite::test.fail() ? 1 : 0;

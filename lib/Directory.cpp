@@ -6,112 +6,107 @@
 #include <cstddef>
 #include <iostream>
 #include <memory>
+#include <queue>
+#include <stack>
 #include <stdexcept>
+#include <unordered_map>
 
 Directory::Directory(const std::string& dirName)
-    : FSObject(dirName), size(0), capacity(8), contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {}
+    : Directory(dirName, 8) {}
+
+Directory::Directory(const std::string& dirName, size_t startingCapacity)
+    : FSObject(dirName), size(0), capacity(startingCapacity), contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {}
 
 Directory::Directory(const Directory& other)
     : FSObject(other),
       std::enable_shared_from_this<Directory>(),
       size(0),
-      capacity(8),
+      capacity(other.capacity),
       contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {
     
-    auto dirsToClone = makeRemapArray<directory_remap>();
-    auto symlink_map = makeRemapArray<symlink_remap>();
-    auto hardlink_map = makeRemapArray<hardlink_remap>();
+    std::stack<directory_remap> dirsToClone;
+    std::unordered_map<std::shared_ptr<FSObject>, std::shared_ptr<FSObject>> symlink_map;
+    std::unordered_map<std::shared_ptr<Inode>, std::shared_ptr<File>> hardlink_map;
 
-    dirsToClone.data[dirsToClone.count++] = { &other, this };
+    dirsToClone.push({ &other, this });
 
     auto cloneContents = [&](const Directory& src, Directory& dst) -> void {
         for (size_t i = 0; i < src.size; i++) {
             if (!src.contents[i]) continue;
 
             if (auto dir = dynamic_cast<Directory*>(src.contents[i].get())) {
-                dst.mkdir(dir->getName());
+                auto newDir = std::make_shared<Directory>(dir->getName(), dir->capacity);
+                if (dst.size == dst.capacity) dst.resizeContents();
+                dst.contents[dst.size++] = newDir;
 
-                if (dirsToClone.capacity == dirsToClone.count) resizeRemapArray(dirsToClone);
-                dirsToClone.data[dirsToClone.count++] = {
-                    dir,
-                    static_cast<Directory*>(dst.get(dir->getName()).get())
-                };
+                dirsToClone.push({dir, newDir.get()});
 
-                if (symlink_map.count == symlink_map.capacity) resizeRemapArray(symlink_map);
-                symlink_map.data[symlink_map.count++] = { src.contents[i], dst.get(src.contents[i]->getName()) };
+                symlink_map.try_emplace(src.contents[i], newDir);
                 continue;
             }
             if (auto symlink = dynamic_cast<Symlink*>(src.contents[i].get())) {
                 dst.ln(symlink->getName(), symlink->target.lock());
 
-                if (symlink_map.count == symlink_map.capacity) resizeRemapArray(symlink_map);
-                symlink_map.data[symlink_map.count++] = { src.contents[i], dst.get(src.contents[i]->getName()) };
+                symlink_map.try_emplace(src.contents[i], dst.get(symlink->getName()));
                 continue;
             }
             if (auto file = dynamic_cast<File*>(src.contents[i].get())) {
-                size_t j = 0;
-                for (; j < hardlink_map.count; j++) {
-                    if (file->inode == hardlink_map.data[j].oldInode) break;
-                }
-                bool isHardlink = j < hardlink_map.count;
+                bool isHardlink = hardlink_map.count(file->inode) == 1;
                 std::shared_ptr<File> newFile;
                 if (!isHardlink) {
-                    newFile = dst.touch(file->getName());
-                    newFile->write(file->read());
+                    newFile = std::make_shared<File>(*file);
+                    if (dst.size == dst.capacity) dst.resizeContents();
+                    dst.contents[dst.size++] = newFile;
                 }
                 else {
-                    newFile = dst.touch(file->getName(), *hardlink_map.data[j].newFile);
+                    newFile = dst.touch(file->getName(), *hardlink_map.at(file->inode));
                 }
 
-                if (symlink_map.count == symlink_map.capacity) resizeRemapArray(symlink_map);
-                symlink_map.data[symlink_map.count++] = { src.contents[i], newFile };
+                symlink_map.try_emplace(src.contents[i], newFile);
                 
-                if (!isHardlink) {
-                    if (hardlink_map.count == hardlink_map.capacity) resizeRemapArray(hardlink_map);
-                    hardlink_map.data[hardlink_map.count++] = { file->inode, newFile };
-                }
+                hardlink_map.try_emplace(file->inode, newFile);
                 continue;
             }
         }
     };
 
-    while (dirsToClone.count > 0) {
-        const auto current = dirsToClone.data[--dirsToClone.count];
+    while (!dirsToClone.empty()) {
+        const auto current = dirsToClone.top();
+        dirsToClone.pop();
         cloneContents(*current.oldDir, *current.newDir);
     }
 
-    auto pendingDirs = makeRemapArray<Directory*>();
-    pendingDirs.data[pendingDirs.count++] = this;
+    std::stack<Directory*> pendingDirs;
+    pendingDirs.push(this);
 
     auto fixLinks = [&symlink_map, &pendingDirs](Directory& dir) -> void {
         for (size_t i = 0; i < dir.size; i++) {
             if (auto subdir = dynamic_cast<Directory*>(dir.contents[i].get())) {
-                if (pendingDirs.count == pendingDirs.capacity) resizeRemapArray(pendingDirs);
-                pendingDirs.data[pendingDirs.count++] = subdir;
+                pendingDirs.push(subdir);
             }
             if (auto symlink = dynamic_cast<Symlink*>(dir.contents[i].get())) {
-                for (size_t j = 0; j < symlink_map.count; j++) {
-                    auto current = symlink_map.data[j];
-                    if (symlink->target.lock() == current.oldTarget) symlink->target = current.newTarget;
+                if (auto it = symlink_map.find(symlink->target.lock()); it != symlink_map.end()) {
+                    symlink->target = it->second;
                 }
             }
         }
     };
 
-    while (pendingDirs.count > 0) {
-        fixLinks(*pendingDirs.data[--pendingDirs.count]);
+    while (!pendingDirs.empty()) {
+        auto* current = pendingDirs.top();
+        pendingDirs.pop();
+        fixLinks(*current);
     }
 }
 
 Directory::~Directory() {
-    auto pendingDirs = makeRemapArray<std::shared_ptr<Directory>>();
+    std::queue<std::shared_ptr<Directory>> pendingDirs;
 
     auto collectSubdirs = [&pendingDirs](Directory& dir) {
         for (size_t i = 0; i < dir.size; i++) {
             if (dir.contents[i]) {
                 if (auto subdir = std::dynamic_pointer_cast<Directory>(dir.contents[i])) {
-                    if (pendingDirs.count == pendingDirs.capacity) resizeRemapArray(pendingDirs);
-                    pendingDirs.data[pendingDirs.count++] = std::move(subdir);
+                    pendingDirs.push(std::move(subdir));
                 }
                 dir.contents[i].reset();
             }
@@ -121,9 +116,9 @@ Directory::~Directory() {
 
     collectSubdirs(*this);
     
-    size_t processed = 0;
-    while (processed < pendingDirs.count) {
-        auto current = std::move(pendingDirs.data[processed++]);
+    while (!pendingDirs.empty()) {
+        auto current = std::move(pendingDirs.front());
+        pendingDirs.pop();
         if (current) {
             collectSubdirs(*current);
         }
@@ -133,6 +128,16 @@ Directory::~Directory() {
 void Directory::resizeContents() {
     size_t newCapacity = growByHalf(capacity);
     contents = resizeArray(std::move(contents), size, newCapacity);
+    capacity = newCapacity;
+}
+
+void Directory::shrinkContents() {
+    if (capacity < 8 or size > capacity * 4 / 9) return;
+
+    const size_t newCapacity = std::max<size_t>(capacity * 2 / 3, 8);
+    auto newContents = std::make_unique<std::shared_ptr<FSObject>[]>(newCapacity);
+    std::move(contents.get(), contents.get() + size, newContents.get());
+    contents = std::move(newContents);
     capacity = newCapacity;
 }
 
@@ -203,6 +208,7 @@ void Directory::removeDir(const std::string& child) {
             }
             contents[size - 1].reset();
             --size;
+            shrinkContents();
             return;
         }
     }
@@ -220,6 +226,7 @@ void Directory::removeFile(const std::string& child) {
             }
             contents[size - 1].reset();
             --size;
+            shrinkContents();
             return;
         }
     }

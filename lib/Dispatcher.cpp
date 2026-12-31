@@ -1,6 +1,7 @@
 #include "Dispatcher.hpp"
 #include "Exceptions.hpp"
 #include "FSObject.hpp"
+#include "File.hpp"
 #include "SnapshotManager.hpp"
 #include "Symlink.hpp"
 #include "Util.hpp"
