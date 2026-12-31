@@ -9,13 +9,16 @@
 #include <stdexcept>
 
 Directory::Directory(const std::string& dirName)
-    : FSObject(dirName), size(0), capacity(8), contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {}
+    : Directory(dirName, 8) {}
+
+Directory::Directory(const std::string& dirName, size_t startingCapacity)
+    : FSObject(dirName), size(0), capacity(startingCapacity), contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {}
 
 Directory::Directory(const Directory& other)
     : FSObject(other),
       std::enable_shared_from_this<Directory>(),
       size(0),
-      capacity(8),
+      capacity(other.capacity),
       contents(std::make_unique<std::shared_ptr<FSObject>[]>(capacity)) {
     
     auto dirsToClone = makeRemapArray<directory_remap>();
@@ -29,16 +32,18 @@ Directory::Directory(const Directory& other)
             if (!src.contents[i]) continue;
 
             if (auto dir = dynamic_cast<Directory*>(src.contents[i].get())) {
-                dst.mkdir(dir->getName());
+                auto newDir = std::make_shared<Directory>(dir->getName(), dir->capacity);
+                if (dst.size == dst.capacity) dst.resizeContents();
+                dst.contents[dst.size++] = newDir;
 
                 if (dirsToClone.capacity == dirsToClone.count) resizeRemapArray(dirsToClone);
                 dirsToClone.data[dirsToClone.count++] = {
                     dir,
-                    static_cast<Directory*>(dst.get(dir->getName()).get())
+                    newDir.get()
                 };
 
                 if (symlink_map.count == symlink_map.capacity) resizeRemapArray(symlink_map);
-                symlink_map.data[symlink_map.count++] = { src.contents[i], dst.get(src.contents[i]->getName()) };
+                symlink_map.data[symlink_map.count++] = { src.contents[i], newDir };
                 continue;
             }
             if (auto symlink = dynamic_cast<Symlink*>(src.contents[i].get())) {

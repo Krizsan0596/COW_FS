@@ -17,6 +17,7 @@ private:
 public:
     Directory() = delete;
     explicit Directory(const std::string& dirName);
+    Directory(const std::string& dirName, size_t startingCapacity);
     Directory(const Directory& other);
     Directory(Directory&& other) = delete;
     Directory& operator=(const Directory& other) = delete;
