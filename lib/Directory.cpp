@@ -56,8 +56,9 @@ Directory::Directory(const Directory& other)
                 bool isHardlink = j < hardlink_map.count;
                 std::shared_ptr<File> newFile;
                 if (!isHardlink) {
-                    newFile = dst.touch(file->getName());
-                    newFile->write(file->read());
+                    newFile = std::make_shared<File>(*file);
+                    if (dst.size == dst.capacity) dst.resizeContents();
+                    dst.contents[dst.size++] = newFile;
                 }
                 else {
                     newFile = dst.touch(file->getName(), *hardlink_map.data[j].newFile);
